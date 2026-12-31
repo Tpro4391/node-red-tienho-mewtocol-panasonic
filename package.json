@@ -65,7 +65,7 @@
     "LICENSE"
   ],
   "devDependencies": {
-    "node-red": "^4.0.0",
+    "node-red": "^4.1.20",
     "node-red-node-test-helper": "^0.3.4"
   },
   "repository": {
