@@ -1,0 +1,203 @@
+<script type="text/javascript">
+(function () {
+    function n(min) { return function (v) { return v === "" || (/^\d+(\.\d+)?$/.test(String(v)) && +v >= min); }; }
+    RED.nodes.registerType("mewtocol-fp7-logsync", {
+        category: "Mewtocol",
+        color: "#7FB7BE",
+        defaults: {
+            name: { value: "" },
+            host: { value: "", validate: function (v) { return v === "" || /^[A-Za-z0-9.\-:_]+$/.test(v); } },
+            ftpport: { value: 21, validate: n(1) },
+            ftpmode: { value: "passive" },
+            folders: { value: "/LOG1" },
+            filter: { value: "" },
+            mode: { value: "gap" },
+            interval: { value: 60, validate: n(0) },
+            mingap: { value: 120, validate: n(0) },
+            overlap: { value: 0, validate: n(0) },
+            maxdays: { value: 31, validate: n(1) },
+            firstrun: { value: "now" },
+            firstdays: { value: 1, validate: n(0) },
+            utcoffset: { value: "+07:00", validate: function (v) { return /^(UTC|GMT)?[+-]?\d{1,2}(:?\d{2})?$/i.test(String(v).trim()); } },
+            output: { value: "record" },
+            format: { value: "device" },
+            keymap: { value: "" },
+            timeout: { value: 10000, validate: n(1000) }
+        },
+        credentials: {
+            user: { type: "text" },
+            password: { type: "password" }
+        },
+        inputs: 1,
+        outputs: 2,
+        inputLabels: ["sync now • msg.from / msg.to = back-fill a time range • topic offline / online / reset"],
+        outputLabels: ["log records", "sync summary / errors"],
+        icon: "font-awesome/fa-history",
+        paletteLabel: "FP7 log sync",
+        label: function () { return this.name || "FP7 log " + (this.host || "") + " " + (this.folders || ""); },
+        labelStyle: function () { return this.name ? "node_label_italic" : ""; },
+        oneditprepare: function () {
+            var self = this;
+            $("#node-input-keymap").css({ height: "60px", fontFamily: "monospace" });
+            function show() {
+                var gap = $("#node-input-mode").val() === "gap";
+                $(".fp7log-gap").toggle(gap);
+                $(".fp7log-all").toggle(!gap);
+                $("#node-input-firstdays").toggle($("#node-input-firstrun").val() === "days");
+            }
+            $("#node-input-mode, #node-input-firstrun").on("change", show);
+            show();
+            $("#fp7log-test").on("click", function () {
+                var out = $("#fp7log-test-result");
+                var host = $("#node-input-host").val().trim();
+                if (!host) { out.text("Enter the PLC IP first."); return; }
+                out.text("Connecting to ftp://" + host + " ...");
+                $.ajax({
+                    url: "mewtocol-fp7-logsync/list", type: "POST", contentType: "application/json",
+                    data: JSON.stringify({ id: self.id, host: host, port: $("#node-input-ftpport").val(), user: $("#node-input-user").val(),
+                        password: $("#node-input-password").val(), folder: $("#node-input-folders").val(), filter: $("#node-input-filter").val(),
+                        ftpmode: $("#node-input-ftpmode").val() })
+                }).done(function (r) {
+                    out.html("Folder <b>" + RED.utils.sanitize(r.folder) + "</b>: " + r.files + " files, <b>" + r.csv + "</b> log files" +
+                        (r.last.length ? "<br>Newest: " + RED.utils.sanitize(r.last.join(", ")) : ""));
+                }).fail(function (x) { out.text("Error: " + ((x.responseJSON && x.responseJSON.error) || x.statusText)); });
+            });
+        }
+    });
+})();
+</script>
+
+<script type="text/html" data-template-name="mewtocol-fp7-logsync">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+        <input type="text" id="node-input-name" placeholder="Name">
+    </div>
+    <div class="form-row">
+        <label for="node-input-host"><i class="fa fa-globe"></i> PLC IP</label>
+        <input type="text" id="node-input-host" placeholder="192.168.31.111" style="width:40%">
+        <label for="node-input-ftpport" style="width:auto; margin-left:10px">FTP port</label>
+        <input type="text" id="node-input-ftpport" style="width:60px">
+    </div>
+    <div class="form-row">
+        <label for="node-input-user"><i class="fa fa-user"></i> User</label>
+        <input type="text" id="node-input-user" style="width:30%" placeholder="admin">
+        <label for="node-input-password" style="width:auto; margin-left:10px"><i class="fa fa-lock"></i> Password</label>
+        <input type="password" id="node-input-password" style="width:30%">
+    </div>
+    <div class="form-row">
+        <label for="node-input-folders"><i class="fa fa-folder-open"></i> Folder(s)</label>
+        <input type="text" id="node-input-folders" placeholder="/LOG1  (several: /LOG1,/LOG2)" style="width:45%">
+        <button type="button" class="red-ui-button" id="fp7log-test"><i class="fa fa-search"></i> List files</button>
+    </div>
+    <div class="form-row" style="margin-left:105px; font-size:12px" id="fp7log-test-result"></div>
+    <div class="form-row">
+        <label for="node-input-filter"><i class="fa fa-filter"></i> Files</label>
+        <input type="text" id="node-input-filter" placeholder="all *.csv  (or kW_Tram1*  or /regex/)">
+    </div>
+    <div class="form-row">
+        <label for="node-input-mode"><i class="fa fa-refresh"></i> Mode</label>
+        <select id="node-input-mode" style="width:70%">
+            <option value="gap">Fill gaps – send only records logged while the PLC was unreachable</option>
+            <option value="all">All – send every new record once</option>
+        </select>
+    </div>
+    <div class="form-row">
+        <label for="node-input-interval"><i class="fa fa-clock-o"></i> Check every</label>
+        <input type="text" id="node-input-interval" style="width:60px"> s
+        <span class="fp7log-gap" style="font-size:12px; color:#777">(FTP banner check, no login)</span>
+        <span class="fp7log-all" style="font-size:12px; color:#777">(downloads the newest file; e.g. 900 for 15-min logging)</span>
+    </div>
+    <div class="form-row fp7log-gap">
+        <label for="node-input-mingap">&nbsp;</label>
+        ignore outages shorter than <input type="text" id="node-input-mingap" style="width:60px"> s,
+        add <input type="text" id="node-input-overlap" style="width:50px"> min before/after a gap
+    </div>
+    <div class="form-row fp7log-all">
+        <label for="node-input-firstrun">First start</label>
+        <select id="node-input-firstrun" style="width:40%">
+            <option value="now">only records after deploy</option>
+            <option value="days">also the last N days</option>
+        </select>
+        <input type="text" id="node-input-firstdays" style="width:50px">
+    </div>
+    <div class="form-row">
+        <label for="node-input-maxdays">Max. back-fill</label>
+        <input type="text" id="node-input-maxdays" style="width:60px"> days
+        <label for="node-input-utcoffset" style="width:auto; margin-left:20px">PLC time zone (UTC)</label>
+        <input type="text" id="node-input-utcoffset" style="width:70px">
+    </div>
+    <div class="form-row">
+        <label for="node-input-output"><i class="fa fa-sign-out"></i> Output</label>
+        <select id="node-input-output" style="width:35%">
+            <option value="record">one message per record</option>
+            <option value="batch">one message per sync</option>
+        </select>
+        <select id="node-input-format" style="width:34%">
+            <option value="device">{ "PM-1": { "kW": 1.2 } }</option>
+            <option value="thingsboard">ThingsBoard [ { ts, values } ]</option>
+            <option value="flat">{ "PM-1.kW": 1.2 }</option>
+            <option value="list">[ { device, key, value, ts } ]</option>
+        </select>
+    </div>
+    <div class="form-row">
+        <label for="node-input-keymap" style="vertical-align:top"><i class="fa fa-exchange"></i> Key map</label>
+        <textarea id="node-input-keymap" style="width:70%" placeholder="optional, unit column -> key, e.g.&#10;kW=power&#10;PM-MDB-1-1.kWh=energy"></textarea>
+    </div>
+    <div class="form-row">
+        <label for="node-input-ftpmode"><i class="fa fa-exchange"></i> FTP</label>
+        <select id="node-input-ftpmode" style="width:35%">
+            <option value="passive">passive (PASV)</option>
+            <option value="active">active (PORT)</option>
+        </select>
+        <label for="node-input-timeout" style="width:auto; margin-left:10px">Timeout (ms)</label>
+        <input type="text" id="node-input-timeout" style="width:70px">
+    </div>
+</script>
+
+<script type="text/html" data-help-name="mewtocol-fp7-logsync">
+    <p>Recovers data that was not received while the PLC could not be reached, from the <b>data logging CSV files</b>
+       the FP7 writes to its SD card (e.g. folder <code>/LOG1</code>, one file per day such as
+       <code>kW_Tram1261218_001500.csv</code>). The files are downloaded from the FP7 built-in <b>FTP server</b>.</p>
+    <h3>Modes</h3>
+    <dl>
+        <dt>Fill gaps (default)</dt>
+        <dd>Every <i>Check every</i> seconds the node checks that the FTP server answers (banner only, no login).
+            When the PLC was unreachable – or Node-RED itself was stopped – for at least <i>ignore outages shorter
+            than</i>, the node downloads the files of that period once the PLC answers again and sends the records
+            logged between the last successful check and the recovery. Gaps are stored in
+            <code>&lt;userDir&gt;/mewtocol-fp7-logsync/</code>, so they survive a restart; a failed fill is retried.</dd>
+        <dt>All</dt>
+        <dd>Sends every record exactly once (the last record time is stored), e.g. to keep a database table of the
+            15-minute log in sync. Unchanged files are not downloaded again (FTP SIZE).</dd>
+    </dl>
+    <h3>Inputs</h3>
+    <dl class="message-properties">
+        <dt>any message</dt><dd>check / sync now.</dd>
+        <dt class="optional">from, to <span class="property-type">string | number</span></dt>
+        <dd>back-fill a time range now, e.g. <code>msg.from = "2026-12-18 08:00"</code>, <code>msg.to = "2026-12-18 12:00"</code>
+            (PLC local time, or epoch ms); also <code>msg.payload = {from, to}</code>. Does not change the stored state.</dd>
+        <dt class="optional">topic = "offline" or msg.error</dt>
+        <dd>mark the link as down now (wire the error output of the <i>FP7 tags</i> node here). The next successful
+            check ends the gap.</dd>
+        <dt class="optional">topic = "online"</dt><dd>check now.</dd>
+        <dt class="optional">topic = "reset"</dt><dd>forget stored gaps / last record time.</dd>
+    </dl>
+    <h3>Outputs</h3>
+    <ol class="node-ports">
+        <li>Log records, same payload as the <i>FP7 tags</i> node: <code>{"PM-MDB-1-1-1.1": {"kW": 0.663}, ...}</code>.
+            Device = data name (row 2 of the file), key = unit (row 6), so log the tags with
+            <i>Export for Datalogger</i> of FP7 Modbus Configurator. <code>msg.timestamp</code> = record time (epoch ms),
+            <code>msg.time</code> = "2026-12-18 00:15:00", <code>msg.backfill = true</code>,
+            <code>msg.fp7log</code> = { reason, from, to, index, count }. Records of several files / folders with the same
+            time are merged into one message. With ThingsBoard format the <code>ts</code> of each record is set.</li>
+        <li>Summary of each sync <code>{ records, files, from, to, durationMs }</code> (topic <code>fp7log/sync</code>)
+            or error (topic <code>fp7log/error</code>).</li>
+    </ol>
+    <h3>Notes</h3>
+    <ul>
+        <li>The PLC clock should be right (time zone setting, default UTC+07:00). Use <i>overlap</i> when the PLC clock
+            and the Node-RED clock differ by a few minutes; duplicates can be removed in the database by timestamp.</li>
+        <li>A column that appears twice with the same name and unit becomes <code>kW_2</code>.</li>
+        <li>The file the PLC is writing is read as far as its last complete line.</li>
+    </ul>
+</script>

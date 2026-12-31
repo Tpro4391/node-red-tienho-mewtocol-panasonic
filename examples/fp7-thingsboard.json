@@ -82,13 +82,14 @@
                 "dbgerr"
             ]
         ],
-        "map_tagCount": "",
+        "map_tagCount": "2000",
         "map_actives": "",
         "map_values": "",
         "map_keys": "",
         "map_status": "",
         "map_names": "",
-        "map_nameStride": ""
+        "map_nameStride": "",
+        "mappreset": "v3"
     },
     {
         "id": "mqtt",

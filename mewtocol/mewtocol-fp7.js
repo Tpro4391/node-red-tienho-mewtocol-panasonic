@@ -14,6 +14,8 @@ module.exports = function (RED) {
     }
 
     function mapFromConfig(config) {
+        // 'v3' = standard map v3 / V4 (DT = 1000 + k * N); empty (nodes made before 1.5.0) or 'custom' = v2 map + overrides
+        if (config.mappreset === 'v3') return { preset: 'v3', tagCount: config.map_tagCount || 2000, nameStride: config.map_nameStride || undefined };
         const m = {};
         for (const k of Object.keys(FP7.DEFAULT_MAP)) {
             const v = config['map_' + k];
@@ -177,6 +179,8 @@ module.exports = function (RED) {
                     host: node.host, port: node.port, ts, tags: values.length,
                     devices: new Set(cfg.tags.map(t => t.device)).size,
                     disconnected: values.filter(v => v.connect === false).length,
+                    badData: values.filter(v => v.badData).length,
+                    calc: cfg.tags.filter(t => t.calc).length,
                     configTs: cfg.ts,
                     skipped: node.skipped || 0
                 };
@@ -216,11 +220,13 @@ module.exports = function (RED) {
         try {
             const map = {};
             for (const k of Object.keys(FP7.DEFAULT_MAP)) if (req.query['map_' + k]) map[k] = req.query['map_' + k];
-            const cfg = await FP7.readConfig(client, { station: req.query.station || 'EE', map });
+            if (req.query.mappreset === 'v3') { map.preset = 'v3'; map.tagCount = req.query.map_tagCount || 2000; }
+            const cfg = await FP7.readConfig(client, { station: req.query.station || 'EE', map, details: map.preset === 'v3' });
             FP7.resolveKeys(cfg, loadCatalog(String(req.query.keysfile || '').trim()), {});
             const devices = [...new Set(cfg.tags.map(t => t.device))];
             const keys = [...new Set(cfg.tags.map(t => t.keyName))];
-            res.json({ tags: cfg.tags.length, devices, keys });
+            const calc = cfg.tags.filter(t => t.calc).map(t => (t.device + ' ' + t.keyName + ' ' + t.formula));
+            res.json({ tags: cfg.tags.length, devices, keys, calc, map: cfg.map.version === 3 ? 'v3' : 'v2' });
         } catch (e) {
             res.status(500).json({ error: e.message });
         } finally {

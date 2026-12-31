@@ -16,9 +16,11 @@
         refresh: { value: 600, validate: function (v) { return /^\d+$/.test(String(v)); } },
         readstatus: { value: true },
         ondisconnect: { value: "null" },
-        keepalive: { value: true }
+        keepalive: { value: true },
+        mappreset: { value: "v3" }
     };
     MAP.forEach(function (k) { defaults["map_" + k] = { value: "" }; });
+    defaults.map_tagCount = { value: "2000" };
 
     RED.nodes.registerType("mewtocol-fp7", {
         category: "Mewtocol",
@@ -36,19 +38,37 @@
             if (this.readstatus === undefined) $("#node-input-readstatus").prop("checked", true);
             $("#node-input-keymap").css({ height: "80px", fontFamily: "monospace" });
             MAP.forEach(function (k) { $("#node-input-map_" + k).attr("placeholder", MAP_DEFAULT[k]); });
+            // nodes created before 1.5.0 have no preset: they keep the v2 map (+ their overrides)
+            if (this.mappreset === undefined || this.mappreset === "") $("#node-input-mappreset").val("custom");
+            function showMap() {
+                var v3 = $("#node-input-mappreset").val() === "v3";
+                $(".mewtocol-fp7-map-custom").toggle(!v3);
+                $(".mewtocol-fp7-map-v3").toggle(v3);
+                $("#node-input-map_tagCount").attr("placeholder", v3 ? "2000" : "1000");
+                if (v3) {
+                    var n = parseInt($("#node-input-map_tagCount").val(), 10) || 2000;
+                    $("#mewtocol-fp7-map-info").text("actives DT1000 • values DT" + (1000 + 10 * n) + " • status DT" + (1000 + 12 * n) +
+                        " • names DT" + (1000 + 13 * n) + " (DT = 1000 + k × " + n + ")");
+                }
+            }
+            $("#node-input-mappreset").on("change", showMap);
+            $("#node-input-map_tagCount").on("change keyup", showMap);
+            showMap();
             $("#mewtocol-fp7-scan").on("click", function () {
                 var host = $("#node-input-host").val().trim();
                 var out = $("#mewtocol-fp7-scan-result");
                 if (!host) { out.text("Enter the IP address first."); return; }
                 out.text("Reading tag list from " + host + " ...");
                 var q = { host: host, port: $("#node-input-port").val(), station: $("#node-input-station").val(),
-                          framemode: $("#node-input-framemode").val(), keysfile: $("#node-input-keysfile").val() };
+                          framemode: $("#node-input-framemode").val(), keysfile: $("#node-input-keysfile").val(),
+                          mappreset: $("#node-input-mappreset").val() };
                 MAP.forEach(function (k) { var v = $("#node-input-map_" + k).val(); if (v) q["map_" + k] = v; });
                 $.getJSON("mewtocol-fp7/tags", q)
                     .done(function (r) {
                         out.html("<b>" + r.tags + "</b> active tags, <b>" + r.devices.length + "</b> devices<br>Devices: " +
                             RED.utils.sanitize(r.devices.slice(0, 30).join(", ") + (r.devices.length > 30 ? " ..." : "")) +
-                            "<br>Keys: " + RED.utils.sanitize(r.keys.join(", ")));
+                            "<br>Keys: " + RED.utils.sanitize(r.keys.join(", ")) +
+                            (r.calc && r.calc.length ? "<br>Calculated (V4): " + RED.utils.sanitize(r.calc.slice(0, 20).join(" • ") + (r.calc.length > 20 ? " ..." : "")) : ""));
                     })
                     .fail(function (x) { out.text("Error: " + ((x.responseJSON && x.responseJSON.error) || x.statusText)); });
             });
@@ -134,21 +154,31 @@
         <label for="node-input-keepalive" style="width:auto;">Keep connection open</label>
     </div>
     <div class="form-row">
-        <label style="width:auto"><i class="fa fa-th"></i> Memory map (DT, leave empty for defaults)</label>
+        <label for="node-input-mappreset"><i class="fa fa-th"></i> Memory map</label>
+        <select id="node-input-mappreset" style="width:70%">
+            <option value="v3">Standard v3 / V4 (DT = 1000 + k × N) – FC03/FC04, REAL scale, CALC tags</option>
+            <option value="custom">v2 (1000 tags, DT1000/8000/10000…) or custom addresses</option>
+        </select>
     </div>
     <div class="form-row" style="padding-left:20px">
+        <label for="node-input-map_tagCount" style="width:70px">tags (N)</label>
+        <input type="text" id="node-input-map_tagCount" style="width:70px">
+        <span class="mewtocol-fp7-map-v3" id="mewtocol-fp7-map-info" style="font-size:12px; margin-left:10px; color:#777"></span>
+    </div>
+    <div class="form-row mewtocol-fp7-map-custom">
+        <label style="width:auto">DT addresses (leave empty for the v2 defaults)</label>
+    </div>
+    <div class="form-row mewtocol-fp7-map-custom" style="padding-left:20px">
         <label for="node-input-map_actives" style="width:70px">actives</label><input type="text" id="node-input-map_actives" style="width:70px">
         <label for="node-input-map_values" style="width:70px; margin-left:10px">values</label><input type="text" id="node-input-map_values" style="width:70px">
         <label for="node-input-map_keys" style="width:70px; margin-left:10px">keys</label><input type="text" id="node-input-map_keys" style="width:70px">
     </div>
-    <div class="form-row" style="padding-left:20px">
+    <div class="form-row mewtocol-fp7-map-custom" style="padding-left:20px">
         <label for="node-input-map_status" style="width:70px">status</label><input type="text" id="node-input-map_status" style="width:70px">
         <label for="node-input-map_names" style="width:70px; margin-left:10px">names</label><input type="text" id="node-input-map_names" style="width:70px">
         <label for="node-input-map_nameStride" style="width:70px; margin-left:10px">words/name</label><input type="text" id="node-input-map_nameStride" style="width:70px">
     </div>
-    <div class="form-row" style="padding-left:20px">
-        <label for="node-input-map_tagCount" style="width:70px">tags</label><input type="text" id="node-input-map_tagCount" style="width:70px">
-    </div>
+
 </script>
 
 <script type="text/html" data-help-name="mewtocol-fp7">
@@ -183,9 +213,17 @@
     <p><b>Key list</b>: leave empty for the built-in list, or give the path of <code>unit_keys.csv</code> of the
        configurator when you added your own codes.</p>
     <h3>Status</h3>
-    <p><code>status</code> 1 = OK, 0 = device does not answer, -1 = not read yet. A device is
-       <code>"connect": true</code> only when all its tags are OK. Values of tags that are not OK are sent as
-       <code>null</code> by default.</p>
+    <p><code>status</code> 1 = OK, 0 = device does not answer, -1 = not read yet, 2 = the device answers but the
+       value is invalid (NaN / Inf, divide by 0 – map v3). A device is <code>"connect": true</code> when all its tags
+       answer (status 1 or 2). Values of tags that are not OK are sent as <code>null</code> by default;
+       <code>msg.fp7.badData</code> counts the status-2 tags.</p>
+    <h3>Memory map</h3>
+    <p><b>Standard v3 / V4</b> (default for new nodes): FP7 Modbus Configurator v3/v4, DT = 1000 + k × N with
+       N = 1000 or 2000 tags. <b>v2 / custom</b>: the original 1000-tag program (actives DT1000, values DT8000,
+       keys DT10000, status DT11000, names DT12000); nodes created before version 1.5.0 keep this setting.</p>
+    <p><b>Calculated tags (V4, Port = CALC)</b> are computed by the PLC from other tags (e.g. <code>=T3+T7</code>,
+       <code>=SUM(T10:T20)*0.001</code>); they are output like any other tag. The tag list (output 2) shows
+       <code>calc</code>, <code>op</code>, <code>sourceA</code>, <code>sourceB</code> and <code>formula</code>.</p>
     <h3>Reading</h3>
     <p>The tag list (active flags, keys, names, Modbus details) is read on deploy, every <i>Tag list</i> seconds
        and on "reload"; it is cached in <code>&lt;userDir&gt;/mewtocol-fp7/</code> so the node can start while the

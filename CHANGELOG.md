@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.5.0
+- **FP7 tags**: memory map preset **Standard v3 / V4** (DT = 1000 + k × N, 1000 or 2000 tags) for FP7 Modbus
+  Configurator v3 / v4 – default for new nodes. Nodes created before 1.5.0 keep the v2 map (no change needed).
+- v3 tag details: `fcode` (FC03/FC04), REAL `scale`, type `Float2x100`; CSV cache with the new columns.
+- **V4 calculated tags** (Port = CALC): tag list shows `calc`, `op`, `opName`, `sourceA`, `sourceB`, `formula`
+  (`=T3+T7`, `=SUM(T10:T20)*0.001`); values are sent like any tag. `msg.fp7.calc` = number of calculated tags.
+- `status = 2` (invalid data, NaN / Inf / divide by 0): value `null` (or the stored value with "keep"), device stays
+  connected, `msg.fp7.badData` = number of such tags. Non-finite REAL values are always sent as `null`.
+- New node **FP7 log sync** (`mewtocol-fp7-logsync`): back-fill from the FP7 SD-card data logging CSV files over the
+  FP7 FTP server after a lost connection (mode "gap"), or every new record once (mode "all"); manual range with
+  `msg.from` / `msg.to`; outages and gaps survive restarts; payload formats device / ThingsBoard / flat / list.
+- `lib/ftp.js` (dependency-free FTP client, passive / active), `lib/fp7log.js` (log CSV parser, record merge, file
+  selection). Example flow `fp7-log-backfill`. Tests: map v3, calculated tags, status 2, FTP, log sync (64 tests).
+
+## 1.4.0
+- Version bump (same code as 1.3.0).
+
 ## 1.3.0
 - New **FP7 tags** node (`mewtocol-fp7`) for the FP7 dynamic Modbus master program of *FP7 Modbus Configurator*:
   reads the tag list (active flags, device names `STRING[32]`, unit keys, Modbus details) and polls `values` (REAL) +
